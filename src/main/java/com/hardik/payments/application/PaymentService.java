@@ -71,8 +71,10 @@ public class PaymentService {
     }
 
     UUID paymentId = UUID.randomUUID();
+    boolean held = false;
     try {
       Payment payment = saga.hold(paymentId, request);
+      held = true;
       AuthorizationResult authorization = psp.authorize(payment);
       switch (authorization.outcome()) {
         case CAPTURED -> saga.settle(paymentId, authorization.reference());
@@ -80,6 +82,9 @@ public class PaymentService {
         case DECLINED -> saga.reverse(paymentId);
       }
     } catch (RuntimeException failure) {
+      if (held) {
+        releaseHoldQuietly(paymentId, failure);
+      }
       // Release the claim so a genuine retry can re-attempt.
       idempotency.release(claim.getId());
       throw failure;
@@ -90,6 +95,19 @@ public class PaymentService {
     // Counted only for newly created payments, never for idempotent replays.
     metrics.counter("payments.processed", "outcome", finalState.getStatus().name()).increment();
     return new PaymentResult(toResponse(finalState), CREATED, false);
+  }
+
+  /**
+   * The PSP call (or settle) failed after the hold committed: return the money to the payer so it
+   * is not stranded in suspense. The saga's state guard makes this a no-op if the payment already
+   * left PROCESSING/AUTHORIZED.
+   */
+  private void releaseHoldQuietly(UUID paymentId, RuntimeException cause) {
+    try {
+      saga.reverse(paymentId);
+    } catch (RuntimeException reverseFailure) {
+      cause.addSuppressed(reverseFailure);
+    }
   }
 
   public PaymentResponse get(UUID paymentId) {
