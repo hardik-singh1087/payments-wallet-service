@@ -1,0 +1,77 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.4.1'
+    id 'io.spring.dependency-management' version '1.1.6'
+    id 'com.diffplug.spotless' version '6.25.0'
+}
+
+group = 'com.hardik'
+version = '0.0.1-SNAPSHOT'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+configurations {
+    mockitoAgent
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-database-postgresql'
+    implementation 'io.micrometer:micrometer-registry-prometheus'
+    runtimeOnly 'org.postgresql:postgresql'
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:junit-jupiter'
+    testImplementation 'org.testcontainers:postgresql'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // Mockito as a Java agent (JDK 21+ blocks runtime self-attach, esp. in containers).
+    mockitoAgent('org.mockito:mockito-core') { transitive = false }
+}
+
+dependencyManagement {
+    imports {
+        mavenBom 'org.testcontainers:testcontainers-bom:1.20.4'
+    }
+}
+
+// Consistent, automatic formatting (run `gradle spotlessApply`; `gradle spotlessCheck` gates it).
+spotless {
+    java {
+        googleJavaFormat('1.24.0')
+        importOrder()
+        removeUnusedImports()
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+}
+
+// Spring Boot 2.5+ also builds a plain jar; disable it so the Docker COPY matches exactly one jar.
+jar {
+    enabled = false
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    // JDK 21+ blocks ByteBuddy/Mockito self-attach (fails in containers); pass Mockito
+    // as a -javaagent so its instrumentation is loaded up front, no self-attach needed.
+    jvmArgs "-javaagent:${configurations.mockitoAgent.singleFile}"
+    // Newer Docker Engines (API >= 1.40 minimum) reject Testcontainers 1.20.x's default client
+    // API version (1.32) with HTTP 400. Pin a modern API version for docker-java.
+    systemProperty 'api.version', '1.44'
+}
