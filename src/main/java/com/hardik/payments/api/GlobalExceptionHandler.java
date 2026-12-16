@@ -7,9 +7,11 @@ import com.hardik.payments.application.InvalidPaymentRequestException;
 import com.hardik.payments.application.InvalidSignatureException;
 import com.hardik.payments.application.InvalidWebhookPayloadException;
 import com.hardik.payments.application.PaymentNotFoundException;
+import com.hardik.payments.application.RefundNotAllowedException;
 import com.hardik.payments.domain.InsufficientFundsException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -48,6 +50,18 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(AccountNotFoundException.class)
   ProblemDetail handleAccountNotFound(AccountNotFoundException e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+  }
+
+  @ExceptionHandler(RefundNotAllowedException.class)
+  ProblemDetail handleRefundNotAllowed(RefundNotAllowedException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, e.getMessage());
+  }
+
+  /** Another request changed the same payment first; the client may safely retry. */
+  @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+  ProblemDetail handleConcurrentModification(ObjectOptimisticLockingFailureException e) {
+    return ProblemDetail.forStatusAndDetail(
+        HttpStatus.CONFLICT, "the payment was modified concurrently; please retry");
   }
 
   @ExceptionHandler(InvalidSignatureException.class)
