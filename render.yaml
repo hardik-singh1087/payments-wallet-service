@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: payments-wallet-service
+    runtime: docker
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: cloud
+      # Secrets: Render prompts for these in its dashboard; they are never committed.
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: PSP_WEBHOOK_SECRET
+        sync: false
