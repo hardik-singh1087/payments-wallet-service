@@ -4,6 +4,8 @@ import com.hardik.payments.application.AccountNotFoundException;
 import com.hardik.payments.application.IdempotencyConflictException;
 import com.hardik.payments.application.IdempotencyMismatchException;
 import com.hardik.payments.application.InvalidPaymentRequestException;
+import com.hardik.payments.application.InvalidSignatureException;
+import com.hardik.payments.application.InvalidWebhookPayloadException;
 import com.hardik.payments.application.PaymentNotFoundException;
 import com.hardik.payments.domain.InsufficientFundsException;
 import org.springframework.http.HttpStatus;
@@ -46,5 +48,15 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(AccountNotFoundException.class)
   ProblemDetail handleAccountNotFound(AccountNotFoundException e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+  }
+
+  @ExceptionHandler(InvalidSignatureException.class)
+  ProblemDetail handleInvalidSignature(InvalidSignatureException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, e.getMessage());
+  }
+
+  @ExceptionHandler(InvalidWebhookPayloadException.class)
+  ProblemDetail handleInvalidWebhookPayload(InvalidWebhookPayloadException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
   }
 }
