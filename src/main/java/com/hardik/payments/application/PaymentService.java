@@ -8,6 +8,7 @@ import com.hardik.payments.infrastructure.psp.AuthorizationResult;
 import com.hardik.payments.infrastructure.psp.PaymentProvider;
 import com.hardik.payments.repository.AccountRepository;
 import com.hardik.payments.repository.PaymentRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -28,18 +29,21 @@ public class PaymentService {
   private final PaymentProvider psp;
   private final PaymentRepository payments;
   private final AccountRepository accounts;
+  private final MeterRegistry metrics;
 
   public PaymentService(
       IdempotencyService idempotency,
       PaymentSaga saga,
       PaymentProvider psp,
       PaymentRepository payments,
-      AccountRepository accounts) {
+      AccountRepository accounts,
+      MeterRegistry metrics) {
     this.idempotency = idempotency;
     this.saga = saga;
     this.psp = psp;
     this.payments = payments;
     this.accounts = accounts;
+    this.metrics = metrics;
   }
 
   public PaymentResult create(String idempotencyKey, CreatePaymentRequest request) {
@@ -82,7 +86,10 @@ public class PaymentService {
     }
 
     idempotency.markCompleted(claim.getId(), paymentId, CREATED);
-    return new PaymentResult(toResponse(load(paymentId)), CREATED, false);
+    Payment finalState = load(paymentId);
+    // Counted only for newly created payments, never for idempotent replays.
+    metrics.counter("payments.processed", "outcome", finalState.getStatus().name()).increment();
+    return new PaymentResult(toResponse(finalState), CREATED, false);
   }
 
   public PaymentResponse get(UUID paymentId) {
