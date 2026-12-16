@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The hold -> settle/reverse saga. Each phase is its own transaction so the PSP call sits between a
  * committed hold and the settle/reverse, never holding a DB lock across the provider call.
+ * Settling or reversing also writes an outbox event in the same transaction.
  */
 @Service
 public class PaymentSaga {
@@ -26,12 +27,17 @@ public class PaymentSaga {
   private final PaymentRepository payments;
   private final AccountRepository accounts;
   private final LedgerService ledger;
+  private final OutboxWriter outboxWriter;
 
   public PaymentSaga(
-      PaymentRepository payments, AccountRepository accounts, LedgerService ledger) {
+      PaymentRepository payments,
+      AccountRepository accounts,
+      LedgerService ledger,
+      OutboxWriter outboxWriter) {
     this.payments = payments;
     this.accounts = accounts;
     this.ledger = ledger;
+    this.outboxWriter = outboxWriter;
   }
 
   /** Tx1: persist the payment (PROCESSING) and move payer -> suspense. */
@@ -58,7 +64,7 @@ public class PaymentSaga {
     return payment;
   }
 
-  /** Tx2 (approved): move suspense -> payee and mark the payment succeeded. */
+  /** Tx2 (approved): move suspense -> payee, mark succeeded, and queue payment.succeeded. */
   @Transactional
   public void settle(UUID paymentId, String pspReference) {
     Payment payment = payments.findById(paymentId).orElseThrow();
@@ -71,9 +77,10 @@ public class PaymentSaga {
     payment.setStatus(PaymentStatus.SUCCEEDED);
     payment.setPspReference(pspReference);
     payment.setUpdatedAt(Instant.now());
+    outboxWriter.write(PaymentEventTypes.SUCCEEDED, toEvent(payment));
   }
 
-  /** Tx2 (declined): return suspense -> payer and mark the payment failed. */
+  /** Tx2 (declined): return suspense -> payer, mark failed, and queue payment.failed. */
   @Transactional
   public void reverse(UUID paymentId) {
     Payment payment = payments.findById(paymentId).orElseThrow();
@@ -85,6 +92,7 @@ public class PaymentSaga {
             new Posting(payment.getPayerAccount(), Direction.CREDIT, payment.getAmount())));
     payment.setStatus(PaymentStatus.FAILED);
     payment.setUpdatedAt(Instant.now());
+    outboxWriter.write(PaymentEventTypes.FAILED, toEvent(payment));
   }
 
   /** PSP authorized but capture is asynchronous: mark the held payment AUTHORIZED. */
@@ -94,6 +102,17 @@ public class PaymentSaga {
     payment.setStatus(PaymentStatus.AUTHORIZED);
     payment.setPspReference(pspReference);
     payment.setUpdatedAt(Instant.now());
+  }
+
+  private static PaymentEvent toEvent(Payment payment) {
+    return new PaymentEvent(
+        UUID.randomUUID(),
+        payment.getId(),
+        payment.getMerchantId(),
+        payment.getStatus(),
+        payment.getAmount(),
+        payment.getCurrency(),
+        Instant.now());
   }
 
   private UUID suspenseAccountId() {
