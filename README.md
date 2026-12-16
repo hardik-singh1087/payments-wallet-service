@@ -58,6 +58,12 @@ Full reasoning in [docs/DECISIONS.md](docs/DECISIONS.md). In short:
 
 `load/seed.sql` creates fixtures; `load/payments.js` is a k6 script (`k6 run load/payments.js`). No throughput figures are published here yet because they have not been measured on this project's own hardware.
 
+## Live demo
+
+https://payments-wallet-service-p6e5.onrender.com (free tier: the first request after idle can take ~50s). Verified live: payment creation, idempotent replay, 422 on key reuse with a different body, 401 on a bad webhook signature, `ledger_imbalance` 0.
+
+Note: `load/seed.sql` writes opening balances directly with no ledger postings, so `/v1/reconciliation/report` reports those fixture accounts as drifted. That is the integrity check working; the ledger net stays 0.
+
 ## Deploy
 
 Render (Docker) + Neon (Postgres); see `render.yaml`. Secrets are set in the Render dashboard, never committed.
